@@ -1,0 +1,8 @@
+out/
+__pycache__/
+*.pyc
+*.mp4
+*.mov
+*.webm
+*.wav
+*.m4a
