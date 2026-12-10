@@ -47,7 +47,46 @@ def probe_video(video_path: Path) -> dict:
     }
 
 
-def watch_video(video_path: Path, out_dir: Path, max_frames: int = 24, tile_cols: int = 6) -> dict:
+def _fmt_srt_time(sec: float) -> str:
+    ms = int(round(sec * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def transcribe_audio(audio_path: Path, out_dir: Path, model_size: str = "base.en") -> dict | None:
+    # 1. Try faster-whisper if installed
+    try:
+        from faster_whisper import WhisperModel
+        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        segments, _ = model.transcribe(str(audio_path), word_timestamps=True)
+        segs_out, srt_lines = [], []
+        for idx, seg in enumerate(segments, 1):
+            words = [{"w": w.word.strip(), "s": round(w.start, 3), "e": round(w.end, 3)} for w in (seg.words or [])]
+            segs_out.append({"s": round(seg.start, 3), "e": round(seg.end, 3), "text": seg.text.strip(), "words": words})
+            srt_lines.append(f"{idx}\n{_fmt_srt_time(seg.start)} --> {_fmt_srt_time(seg.end)}\n{seg.text.strip()}\n")
+        t_json = out_dir / "transcript.json"
+        t_srt = out_dir / "transcript.srt"
+        t_json.write_text(json.dumps(segs_out, indent=2), encoding="utf-8")
+        t_srt.write_text("\n".join(srt_lines), encoding="utf-8")
+        return {"engine": "faster-whisper", "transcript_json": str(t_json.resolve()), "transcript_srt": str(t_srt.resolve()), "segments": len(segs_out)}
+    except ImportError:
+        pass
+
+    # 2. Fallback: hyperframes transcribe (Parakeet) if npx is available
+    import os, shutil
+    npx = (os.name == "nt" and shutil.which("npx.cmd")) or shutil.which("npx")
+    if npx:
+        res = subprocess.run([npx, "--yes", "hyperframes@0.8.140", "transcribe", str(audio_path), "--json"], capture_output=True, text=True)
+        if res.returncode == 0:
+            t_json = audio_path.with_name("transcript.json")
+            if t_json.exists():
+                return {"engine": "parakeet", "transcript_json": str(t_json.resolve())}
+    return None
+
+
+def watch_video(video_path: Path, out_dir: Path, max_frames: int = 24, tile_cols: int = 6, transcribe: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     frames_dir = out_dir / "frames"
     frames_dir.mkdir(exist_ok=True)
@@ -88,6 +127,11 @@ def watch_video(video_path: Path, out_dir: Path, max_frames: int = 24, tile_cols
             "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", str(audio_out)
         ], check=True)
 
+    # Transcribe audio if present and faster-whisper is installed
+    transcript = None
+    if transcribe and audio_out and audio_out.exists():
+        transcript = transcribe_audio(audio_out, out_dir)
+
     manifest = {
         "probe": info,
         "frames_count": count,
@@ -95,6 +139,7 @@ def watch_video(video_path: Path, out_dir: Path, max_frames: int = 24, tile_cols
         "contact_sheet": str(contact_sheet.resolve()) if contact_sheet.exists() else None,
         "frames_dir": str(frames_dir.resolve()),
         "audio_wav": str(audio_out.resolve()) if audio_out and audio_out.exists() else None,
+        "transcript": transcript,
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
