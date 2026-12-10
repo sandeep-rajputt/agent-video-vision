@@ -9,6 +9,7 @@
 ## Features
 
 - **`watch`:** Probes metadata, extracts up to `N` evenly spaced frames, builds a tiled `contact-sheet.jpg`, and extracts `16 kHz` mono `audio.wav` + `manifest.json`.
+- **Audio & Voice Support:** Extracts a clean `16 kHz` mono `audio.wav` track whenever the video has audio, ready for multimodal agents to listen to directly or pass to any STT/Whisper model for timestamped transcripts.
 - **`frames`:** Extracts high-FPS frames for any specific `[start, end]` timestamp window.
 - **`color`:** Samples exact RGB hex colors at any `(x, y)` coordinate from a frame.
 - **`probe`:** Returns clean JSON metadata (duration, resolution, FPS, codecs, audio presence).
