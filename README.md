@@ -56,6 +56,10 @@ Add to your MCP config (Claude Code, Cursor, etc.):
 
 ---
 
+## Companion Repo
+
+- [`agent-video-render`](https://github.com/sandeep-rajputt/agent-video-render) — Fast, hardware-aware GPU video rendering for AI agents.
+
 ## License
 
 MIT
