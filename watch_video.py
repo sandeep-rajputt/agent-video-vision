@@ -159,6 +159,48 @@ def extract_range(video_path: Path, out_dir: Path, start: float, end: float, fps
     return {"start_s": start, "end_s": end, "fps": fps, "frames": files}
 
 
+def watch_full(video_path: Path, out_dir: Path, fps: float = 5.0, cols: int = 5, rows: int = 5) -> dict:
+    """Extract the full video at `fps` (default 5 fps) and tile into cols x rows contact sheets."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    frames_dir = out_dir / "frames"
+    sheets_dir = out_dir / "sheets"
+    frames_dir.mkdir(exist_ok=True)
+    sheets_dir.mkdir(exist_ok=True)
+
+    meta = probe_video(video_path)
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-i", str(video_path),
+        "-vf", f"fps={fps},scale=480:-1",
+        str(frames_dir / "f_%05d.png")
+    ], check=True)
+
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-i", str(frames_dir / "f_%05d.png"),
+        "-vf", f"tile={cols}x{rows}",
+        "-q:v", "3",
+        str(sheets_dir / "sheet_%04d.jpg")
+    ], check=True)
+
+    audio_wav = None
+    if meta.get("has_audio"):
+        audio_wav = out_dir / "audio.wav"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", str(video_path),
+            "-vn", "-ac", "1", "-ar", "16000", str(audio_wav)
+        ], check=True)
+
+    frames = sorted(frames_dir.glob("f_*.png"))
+    sheets = sorted(sheets_dir.glob("sheet_*.jpg"))
+    return {
+        "probe": meta,
+        "fps": fps,
+        "total_frames": len(frames),
+        "sheets_count": len(sheets),
+        "sheets": [str(s) for s in sheets],
+        "audio_wav": str(audio_wav) if audio_wav else None,
+    }
+
+
 def sample_pixel(image_path: Path, x: int, y: int) -> str:
     res = subprocess.run([
         "ffmpeg", "-v", "error", "-i", str(image_path),
@@ -182,6 +224,13 @@ def main():
     p_watch.add_argument("--max-frames", type=int, default=24)
     p_watch.add_argument("--cols", type=int, default=6)
 
+    p_full = sub.add_parser("watch-full", help="Extract full video at N fps (default 5 fps) into 5x5 contact sheets")
+    p_full.add_argument("video", type=Path)
+    p_full.add_argument("--out", type=Path, default=Path("out_full"))
+    p_full.add_argument("--fps", type=float, default=5.0)
+    p_full.add_argument("--cols", type=int, default=5)
+    p_full.add_argument("--rows", type=int, default=5)
+
     p_range = sub.add_parser("frames", help="Extract high-fps frames for a specific time window")
     p_range.add_argument("video", type=Path)
     p_range.add_argument("--start", type=float, required=True)
@@ -199,6 +248,8 @@ def main():
         print(json.dumps(probe_video(args.video), indent=2))
     elif args.cmd == "watch":
         print(json.dumps(watch_video(args.video, args.out, args.max_frames, args.cols), indent=2))
+    elif args.cmd == "watch-full":
+        print(json.dumps(watch_full(args.video, args.out, args.fps, args.cols, args.rows), indent=2))
     elif args.cmd == "frames":
         print(json.dumps(extract_range(args.video, args.out, args.start, args.end, args.fps), indent=2))
     elif args.cmd == "color":
